@@ -72,21 +72,29 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 
-echo "signing (Developer ID, hardened runtime)…"
-# Sparkle's nested helpers must be signed (with our Team ID) deepest-first, before the framework.
+# Hardened runtime and a secure timestamp are needed for notarization, and they make the loader
+# enforce that bundled code (Sparkle, the dylibs) shares our Team ID. Ad-hoc signing has no Team
+# ID, so under the runtime option the loader rejects Sparkle at launch. Apply them only for a real
+# identity; a plain `bash build.sh` then yields a runnable ad-hoc build for local use.
+RT=()
+if [ "$IDENTITY" != "-" ]; then
+  RT=(--options runtime --timestamp)
+  echo "signing (Developer ID, hardened runtime)…"
+else
+  echo "signing (ad-hoc, for local run)…"
+fi
+# Sparkle's nested helpers must be signed deepest-first, before the framework.
 SF="$APP/Contents/Frameworks/Sparkle.framework"
-codesign --force --options runtime --timestamp --sign "$IDENTITY" "$SF/Versions/B/XPCServices/Downloader.xpc"
-codesign --force --options runtime --timestamp --sign "$IDENTITY" "$SF/Versions/B/XPCServices/Installer.xpc"
-codesign --force --options runtime --timestamp --sign "$IDENTITY" "$SF/Versions/B/Autoupdate"
-codesign --force --options runtime --timestamp --sign "$IDENTITY" "$SF/Versions/B/Updater.app"
-codesign --force --options runtime --timestamp --sign "$IDENTITY" "$SF"
-# Sign the embedded dylibs (same Team ID, so hardened-runtime library validation accepts them).
+codesign --force "${RT[@]}" --sign "$IDENTITY" "$SF/Versions/B/XPCServices/Downloader.xpc"
+codesign --force "${RT[@]}" --sign "$IDENTITY" "$SF/Versions/B/XPCServices/Installer.xpc"
+codesign --force "${RT[@]}" --sign "$IDENTITY" "$SF/Versions/B/Autoupdate"
+codesign --force "${RT[@]}" --sign "$IDENTITY" "$SF/Versions/B/Updater.app"
+codesign --force "${RT[@]}" --sign "$IDENTITY" "$SF"
+# The embedded dylibs; with a real identity they share our Team ID, so library validation accepts them.
 for dylib in "$APP"/Contents/Frameworks/*.dylib; do
-  codesign --force --options runtime --timestamp --sign "$IDENTITY" "$dylib"
+  codesign --force "${RT[@]}" --sign "$IDENTITY" "$dylib"
 done
-codesign --force --options runtime --timestamp \
-  --entitlements entitlements.plist \
-  --sign "$IDENTITY" "$APP"
+codesign --force "${RT[@]}" --entitlements entitlements.plist --sign "$IDENTITY" "$APP"
 codesign --verify --strict --verbose=2 "$APP"
 echo "built + signed $APP"
 
